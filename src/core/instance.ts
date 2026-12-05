@@ -35,6 +35,7 @@ import type {
 	TurnFact,
 } from '../types.ts';
 import { activityChanged, emptyActivity, reduceActivity, withOpenSubagents } from './activity.ts';
+import { createTerminalHub, type Terminals } from './terminals.ts';
 import { groupTurns } from './turns.ts';
 
 const TITLE_ORDER: TitleSource[] = ['user', 'harness', 'process', 'prompt'];
@@ -57,6 +58,7 @@ type LiveEntry = {
 	updatedAt?: number;
 	kind?: SessionKind;
 	model?: string;
+	terminalId?: string;
 	activity: SessionActivity;
 	/** The current turn has ended; further turn ends are the same turn, reported again. */
 	turnEnded: boolean;
@@ -92,6 +94,11 @@ export type AllYourAgents = {
 	running(): Session[];
 	sessions(filter?: SessionFilter): Promise<Session[]>;
 	get(id: string): Promise<Session | undefined>;
+	/**
+	 * Hosts that own terminals hand over the OSC payloads they parsed from each one.
+	 * Kept from attach, also before `start()`; forgotten on `stop()`.
+	 */
+	terminals: Terminals;
 };
 
 export function createAllYourAgents(opts: InstanceOptions = {}): AllYourAgents {
@@ -140,6 +147,8 @@ export function createAllYourAgents(opts: InstanceOptions = {}): AllYourAgents {
 		emit('error', { source: 'listener', event, error } satisfies AgentsError);
 	};
 
+	const hub = createTerminalHub((owner, error) => providerFailed(owner as Provider, error));
+
 	const emit = (event: string, ...args: unknown[]): void => {
 		if (closed && event !== 'error') return;
 		for (const fn of [...(listeners.get(event) ?? [])]) {
@@ -183,6 +192,7 @@ export function createAllYourAgents(opts: InstanceOptions = {}): AllYourAgents {
 		if (entry.updatedAt != null) session.updatedAt = entry.updatedAt;
 		if (entry.kind != null) session.kind = entry.kind;
 		if (entry.model != null) session.model = entry.model;
+		if (entry.terminalId != null) session.terminalId = entry.terminalId;
 		return session;
 	};
 
@@ -236,6 +246,7 @@ export function createAllYourAgents(opts: InstanceOptions = {}): AllYourAgents {
 		if (input.updatedAt != null) entry.updatedAt = input.updatedAt;
 		if (input.kind != null) entry.kind = input.kind;
 		if (input.model != null) entry.model = input.model;
+		if (input.terminalId) entry.terminalId = input.terminalId;
 		if (input.title) {
 			const slots = titles.get(input.id) ?? {};
 			if (!slots.prompt && !slots.process && !slots.harness && !slots.user) {
@@ -290,6 +301,7 @@ export function createAllYourAgents(opts: InstanceOptions = {}): AllYourAgents {
 		}
 		bumpOpen(entry);
 		delete entry.pid;
+		delete entry.terminalId;
 		delete entry.status;
 		delete entry.waitingFor;
 		live.delete(id);
@@ -488,6 +500,9 @@ export function createAllYourAgents(opts: InstanceOptions = {}): AllYourAgents {
 		tailJsonl: (path, opts) => tailJsonl(fs, path, { ...opts, quietMs, maxLatencyMs, clock }),
 		processInfo: (pid) => (processes as Processes).info(pid),
 		watchProcess: (pid, onExit) => (processes as Processes).watch(pid, onExit),
+		terminals: {
+			subscribe: (listener) => (closed ? () => {} : hub.subscribe(listener, provider)),
+		},
 	});
 
 	const makeListCtx = (filter?: SessionFilter, id?: string): ListContext => ({
@@ -620,6 +635,7 @@ export function createAllYourAgents(opts: InstanceOptions = {}): AllYourAgents {
 	}
 
 	const api: AllYourAgents = {
+		terminals: hub.terminals,
 		on(event: string, listener: Listener) {
 			let set = listeners.get(event);
 			if (!set) {
@@ -658,9 +674,14 @@ export function createAllYourAgents(opts: InstanceOptions = {}): AllYourAgents {
 		},
 		async stop() {
 			if (stopPromise) return stopPromise;
-			if (!started && !startPromise) return;
+			if (!started && !startPromise) {
+				// Never started, but terminals attached before start are still forgotten.
+				hub.reset();
+				return;
+			}
 			closed = true;
 			started = false;
+			hub.reset();
 			stopPromise = (async () => {
 				// A start still in flight holds watches it has not handed over yet.
 				await startPromise;

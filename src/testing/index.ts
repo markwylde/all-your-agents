@@ -9,3 +9,11 @@ export { createGrokFixtureDriver } from './grok-driver.ts';
 export { defineConformanceTests } from './kit.ts';
 export { createMemoryHarness } from './memory.ts';
 export { createOmpFixtureDriver } from './omp-driver.ts';
+export {
+	createOpenCodeFixtureDriver,
+	type OpenCodeFixtureDriver,
+	type OpenCodeModel,
+	type OpenCodePayloads,
+	type OpenCodeSessionOptions,
+	openCodeRecordId,
+} from './opencode-driver.ts';

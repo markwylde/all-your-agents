@@ -5,22 +5,29 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const AGENTS = ['Claude Code', 'Grok Build', 'Codex CLI', 'oh-my-pi', 'AntiGravity CLI'];
+const AGENTS = [
+	'Claude Code',
+	'Grok Build',
+	'Codex CLI',
+	'oh-my-pi',
+	'AntiGravity CLI',
+	'OpenCode',
+];
 
 // One entry per feature; one cell per agent. F = full, P = partial, N = none.
 // A number after the letter is the README footnote for that cell.
 const MATRIX = [
-	['Live detection', 'F', 'F', 'F', 'F', 'F9'],
-	['Status', 'F', 'F', 'F', 'F6', 'F9'],
-	['Waiting for', 'F', 'F', 'N5', 'P7', 'F9'],
-	['Titles', 'F', 'F', 'F', 'F', 'F9'],
-	['Model', 'F', 'F', 'F', 'F', 'F9'],
-	['Tools', 'F', 'P2', 'F', 'F', 'F9'],
-	['Turn outcome', 'F', 'P3', 'F', 'F', 'F9'],
-	['Subagents', 'F', 'F', 'F', 'F', 'F9'],
-	['Transcript', 'F', 'F', 'F', 'F', 'F9'],
-	['History', 'F', 'F', 'F', 'F', 'P9'],
-	['Print mode', 'P1', 'P4', 'F', 'P8', 'F9'],
+	['Live detection', 'F', 'F', 'F', 'F', 'F9', 'P10'],
+	['Status', 'F', 'F', 'F', 'F6', 'F9', 'F10'],
+	['Waiting for', 'F', 'F', 'N5', 'P7', 'F9', 'P10'],
+	['Titles', 'F', 'F', 'F', 'F', 'F9', 'F'],
+	['Model', 'F', 'F', 'F', 'F', 'F9', 'F'],
+	['Tools', 'F', 'P2', 'F', 'F', 'F9', 'F'],
+	['Turn outcome', 'F', 'P3', 'F', 'F', 'F9', 'F'],
+	['Subagents', 'F', 'F', 'F', 'F', 'F9', 'N11'],
+	['Transcript', 'F', 'F', 'F', 'F', 'F9', 'F'],
+	['History', 'F', 'F', 'F', 'F', 'P9', 'F'],
+	['Print mode', 'P1', 'P4', 'F', 'P8', 'F9', 'N11'],
 ];
 
 const LABEL_W = 176;

@@ -121,3 +121,59 @@ void AllYourAgents({ providers: [omp], sqlite: { query: async () => [] } });
 import { antigravityCli } from '../../src/index.js';
 
 antigravityCli({ home: '/tmp/agy-data' });
+
+// Terminal hints: a host hands over OSC payloads it parsed, and providers subscribe.
+import type {
+	TerminalAttachOptions,
+	TerminalClosed,
+	TerminalEvent,
+	TerminalHandle,
+	TerminalHint,
+	TerminalRecord,
+	TerminalRecordState,
+} from '../../src/index.js';
+import { opencode } from '../../src/index.js';
+import { createOpenCodeFixtureDriver, type OpenCodePayloads } from '../../src/testing/index.js';
+
+const hosted = AllYourAgents({ providers: [opencode({ dataDir: '/tmp/opencode' })] });
+const attach: TerminalAttachOptions = { id: 't1', pid: 4242 };
+const handle: TerminalHandle = hosted.terminals.attach(attach);
+handle.osc(7501, 'state=working:id=ses_1:app=opencode');
+handle.osc('9', '4;3');
+handle.close();
+const recordState: TerminalRecordState = 'blocked';
+const record: TerminalRecord = { state: recordState, kind: 'permission', id: 'ses_1', app: 'x' };
+const hint: TerminalHint = { ...record, terminalId: 't1', pid: 1 };
+const closedNotice: TerminalClosed = { terminalId: 't1', closed: true };
+const terminalEvents: TerminalEvent[] = [hint, closedNotice];
+void terminalEvents;
+const bound: Session = { ...session, terminalId: 't1' };
+void bound;
+const listener: Provider = {
+	id: 'hints',
+	harness: 'Example',
+	watch(ctx) {
+		const unsubscribe = ctx.terminals.subscribe((event) => {
+			if ('closed' in event) return;
+			ctx.emit('session:create', {
+				id: event.id ?? 'root',
+				harness: 'Example',
+				provider: 'hints',
+				terminalId: event.terminalId,
+				...(event.pid != null ? { pid: event.pid } : {}),
+			});
+		});
+		return unsubscribe;
+	},
+};
+void listener;
+void (async () => {
+	const oc = createOpenCodeFixtureDriver({ dataDir: '/tmp/opencode' });
+	const id = await oc.createSession({ cwd: '/tmp/app', title: 't' });
+	await oc.runTurn(id);
+	const payloads: OpenCodePayloads = oc.payloads(id);
+	for (const p of payloads.turn) handle.osc(7501, p);
+	oc.processes.tui(10, 'pts/3', 9);
+	void oc.db;
+	void (await oc.prepareLog());
+});

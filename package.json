@@ -42,6 +42,7 @@
     "grok-build",
     "oh-my-pi",
     "omp",
+    "opencode",
     "sessions"
   ],
   "author": "Mark Wylde",
