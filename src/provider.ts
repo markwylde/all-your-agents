@@ -1,3 +1,4 @@
+import type { TerminalListener } from './core/terminals.ts';
 import type {
 	DebounceOptions,
 	DirChange,
@@ -33,6 +34,8 @@ export type SessionInput = {
 	updatedAt?: number;
 	kind?: SessionKind;
 	model?: string;
+	/** The attached terminal whose record bound this session. */
+	terminalId?: string;
 };
 
 export type ProviderEmit = {
@@ -105,6 +108,12 @@ export type WatchContext = {
 	tailJsonl: TailJsonlFn;
 	processInfo: (pid: number) => Promise<ProcessInfo>;
 	watchProcess: Processes['watch'];
+	/**
+	 * Decoded OSC 7501 records from terminals the host attached, and a close notice when one
+	 * closes. On subscribe, each attached terminal's replay state comes first (root, then
+	 * children), then live events in order. Returns unsubscribe.
+	 */
+	terminals: { subscribe(listener: TerminalListener): () => void };
 };
 
 export type ListContext = {

@@ -1,6 +1,6 @@
-# OpenCode research (parked 2026-09-19)
+# OpenCode research
 
-Parked by decision: wait for opencode v2 to become the default, then build against it. No proposal, specs, design or tasks were written. `questionnaires/design-decisions.yaml` holds the answers given for a 1.x design.
+Status: built against OpenCode 2.4.2 (change `add-opencode-provider-and-terminal-hints`). It was parked on 2026-09-19 to wait for opencode v2 to become the default; v2 is now the default. The 2.x provider binds live sessions through OSC 7501 terminal hints, because the v2 daemon owns every session and nothing on disk links a TUI to one; see the README's OpenCode section and the change's design. The notes below are the earlier research. `questionnaires/design-decisions.yaml` holds the answers given for a 1.x design.
 
 ## opencode 1.x (checked: source `34b4c3c`, installed 1.18.31, real data, a live idle TUI)
 

@@ -17,7 +17,7 @@ function walk(dir: string): string[] {
 }
 
 const HARNESS_HOMES =
-	/\.claude|\.grok|GROK_HOME|\.codex|CODEX_HOME|\.omp|PI_CONFIG_DIR|PI_CODING_AGENT_DIR/;
+	/\.claude|\.grok|GROK_HOME|\.codex|CODEX_HOME|\.omp|PI_CONFIG_DIR|PI_CODING_AGENT_DIR|share\/opencode|['"]opencode['"]|opencode\.(db|log)|OPENCODE_DB/;
 
 /** Providers read databases through the injected reader, in either import form. */
 const SQLITE_IMPORT = /['"]node:sqlite['"]/;
@@ -59,6 +59,11 @@ test('neutrality test fails when a violation is introduced', () => {
 	assert.ok(HARNESS_HOMES.test(`const home = join(homedir(), '.omp');`));
 	assert.ok(HARNESS_HOMES.test('process.env.PI_CONFIG_DIR'));
 	assert.ok(HARNESS_HOMES.test('process.env.PI_CODING_AGENT_DIR'));
+	assert.ok(HARNESS_HOMES.test(`const home = join(homedir(), '.local/share/opencode');`));
+	assert.ok(HARNESS_HOMES.test(`join(dataHome, 'opencode', 'opencode.db')`));
+	assert.ok(HARNESS_HOMES.test(`join(dir, 'log', 'opencode.log')`));
+	assert.ok(HARNESS_HOMES.test('process.env.OPENCODE_DB'));
+	assert.ok(HARNESS_HOMES.test(`if (record.app === 'opencode') bind();`));
 	const fakeProvider = `import { readFile } from 'node:fs';\nimport { exec } from 'node:child_process';\n`;
 	assert.ok(/from ['"]node:fs['"]/.test(fakeProvider));
 	assert.ok(/from ['"]node:child_process['"]/.test(fakeProvider));

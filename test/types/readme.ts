@@ -6,6 +6,7 @@ import AllYourAgents, {
 	codexCli,
 	grokBuild,
 	ohMyPi,
+	opencode,
 } from '../../src/index.js';
 import {
 	createAntigravityFixtureDriver,
@@ -23,6 +24,7 @@ const aya = AllYourAgents({
 		grokBuild({ home: '/tmp/grok' }),
 		codexCli({ home: '/tmp/codex' }),
 		ohMyPi({ home: '/tmp/omp' }),
+		opencode({ dataDir: '/tmp/opencode' }),
 	],
 	debounce: { quietMs: 25, maxLatencyMs: 1000 },
 });
@@ -76,6 +78,11 @@ void (async () => {
 	await agy.dispose();
 });
 void AllYourAgents({ providers: [claudeCode()] });
+
+// Terminal hints, as in the README.
+const terminal = aya.terminals.attach({ id: 'tab-1', pid: 4242 });
+terminal.osc(7501, 'state=working:id=ses_1:app=opencode');
+terminal.close();
 
 type _Turn = Turn;
 type _Event = SessionEvent;

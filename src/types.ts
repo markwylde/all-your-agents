@@ -55,6 +55,8 @@ export type SessionEventStream = AsyncIterable<SessionEvent> & { close(): void }
 export type Session = SessionSnapshot & {
 	activity: SessionActivity;
 	pid?: number;
+	/** The host terminal a terminal hint bound this live session to. */
+	terminalId?: string;
 	status?: SessionStatus;
 	waitingFor?: string;
 	transcript(): AsyncIterable<Turn>;
