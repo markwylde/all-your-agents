@@ -27,8 +27,6 @@ jobs:
         with:
           node-version: 26
           cache: npm
-      - name: Use an npm that supports trusted publishing
-        run: npm install -g npm@latest
       - run: npm ci
       - run: npm run lint
       - run: npm run build
@@ -36,4 +34,4 @@ jobs:
       - name: Release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx semantic-release
+        run: node scripts/release.mjs

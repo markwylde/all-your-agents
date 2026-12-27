@@ -82,7 +82,7 @@ jobs:
       - name: Install Claude Code
         run: |
           for i in 1 2 3 4; do
-            if npm install -g @anthropic-ai/claude-code && claude --version; then
+            if npm install -g --min-release-age=5 @anthropic-ai/claude-code && claude --version; then
               exit 0
             fi
             sleep $((i * 4))
@@ -105,7 +105,7 @@ jobs:
       - name: Install Codex CLI
         run: |
           for i in 1 2 3 4; do
-            if npm install -g @openai/codex && codex --version; then
+            if npm install -g --min-release-age=5 @openai/codex && codex --version; then
               exit 0
             fi
             sleep $((i * 4))
@@ -118,7 +118,7 @@ jobs:
           OMP_VERSION: 18.2.6
         run: |
           for i in 1 2 3 4; do
-            if bun install -g "@oh-my-pi/pi-coding-agent@$OMP_VERSION" && "$HOME/.bun/bin/omp" --version; then
+            if bun install -g --minimum-release-age 432000 "@oh-my-pi/pi-coding-agent@$OMP_VERSION" && "$HOME/.bun/bin/omp" --version; then
               echo "$HOME/.bun/bin" >> "$GITHUB_PATH"
               exit 0
             fi

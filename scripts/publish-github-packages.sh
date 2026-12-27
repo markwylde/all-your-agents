@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Publish the version semantic-release just prepared to GitHub Packages.
-# npmjs.com is handled by @semantic-release/npm; this is the second registry.
+# Run only after the public npm publish succeeds.
 set -euo pipefail
 
 registry="https://npm.pkg.github.com"
