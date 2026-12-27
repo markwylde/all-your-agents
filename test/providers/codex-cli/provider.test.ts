@@ -543,3 +543,46 @@ test('append to a known child does not call holders', async () => {
 		await aya.stop();
 	});
 });
+
+// @covers codex-cli-provider: Journal read once at bind
+test('large catch-up uses bounded reads and follows the next completion', async () => {
+	await withHome(async (home) => {
+		const procs = fakeCodexProcesses();
+		const path = rolloutPath(home, A);
+		procs.set(9, true);
+		procs.hold(9, path);
+		await writeRollout(path, [
+			sessionMeta(A),
+			eventMsg('task_complete'),
+			responseItem({ type: 'function_call_output', output: 'x'.repeat(2 * 1024 * 1024) }),
+			eventMsg('task_started'),
+		]);
+		const fs = createLocalFs();
+		const read = fs.readRange.bind(fs);
+		const ranges: [number, number][] = [];
+		fs.readRange = async (file, start, end) => {
+			const bytes = await read(file, start, end);
+			if (file === path) ranges.push([start, bytes.length]);
+			return bytes;
+		};
+		const aya = AllYourAgents({ providers: [codexCli({ home })], fs, processes: procs });
+		const statuses: string[] = [];
+		aya.on('session:status', (s) => statuses.push(s.status ?? 'unknown'));
+		try {
+			await aya.start();
+			assert.equal(aya.running()[0]?.status, 'running');
+			let offset = 0;
+			for (const [start, length] of ranges.slice(1)) {
+				assert.equal(start, offset);
+				assert.ok(length <= 1024 * 1024);
+				offset += length;
+			}
+			assert.equal(offset, (await fs.stat(path))?.size);
+			await appendFile(path, `${JSON.stringify(eventMsg('task_complete'))}\n`);
+			await waitFor(() => aya.running()[0]?.status === 'idle');
+			assert.deepEqual(statuses, ['running', 'idle']);
+		} finally {
+			await aya.stop();
+		}
+	});
+});

@@ -194,3 +194,28 @@ test('a read failure ends iteration with that error, not an unhandled rejection'
 		await rm(dir, { recursive: true, force: true });
 	}
 });
+
+test('backlog callback streams short reads split inside UTF-8 and leaves racing appends live', async () => {
+	const dir = await mkdtemp(join(tmpdir(), 'aya-tail-'));
+	const path = join(dir, 'j.jsonl');
+	try {
+		await writeFile(path, '"☀"\n2\n');
+		const fs = createLocalFs();
+		const read = fs.readRange.bind(fs);
+		fs.readRange = async (p, start, end) => {
+			if (start === 0) await appendFile(path, '3\n');
+			return read(p, start, Math.min(end ?? Infinity, start + 2));
+		};
+		const records: unknown[] = [];
+		const tail = tailJsonl(fs, path, { backlog: (r) => records.push(r) });
+		try {
+			assert.deepEqual(await tail.backlog, []);
+			assert.deepEqual(records, ['☀', 2]);
+			assert.equal((await tail[Symbol.asyncIterator]().next()).value, 3);
+		} finally {
+			tail.close();
+		}
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});

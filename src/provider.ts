@@ -1,4 +1,5 @@
 import type { TerminalListener } from './core/terminals.ts';
+import type { TailJsonlOptions } from './helpers/tail-jsonl.ts';
 import type {
 	DebounceOptions,
 	DirChange,
@@ -80,7 +81,7 @@ export type WatchFileFn = (
 
 export type TailJsonlFn = (
 	path: string,
-	opts?: { backlog?: 'separate' },
+	opts?: Pick<TailJsonlOptions, 'backlog'>,
 ) => AsyncIterable<unknown> & {
 	close(): void;
 	/**
