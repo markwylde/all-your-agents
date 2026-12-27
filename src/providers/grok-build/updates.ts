@@ -12,8 +12,7 @@ export type BackgroundTask = { kind: string; status: string };
 export type TaskMap = Map<string, BackgroundTask>;
 
 export type TaskUpdate =
-	| { type: 'snapshot'; tasks: TaskMap }
-	| { type: 'completed'; taskId: string };
+	{ type: 'snapshot'; tasks: TaskMap } | { type: 'completed'; taskId: string };
 
 /**
  * One `updates.jsonl` line as a task update. Anything but a `background_tasks` or
