@@ -3,13 +3,17 @@ import { systemClock } from './clock.ts';
 import { coalesce } from './coalesce.ts';
 import type { DebounceOptions, Fs, WatchHandle } from './types.ts';
 
+// Limit each decode, including during catch-up on multi-gigabyte journals.
+const READ_BYTES = 1024 * 1024;
+
 export type TailJsonlOptions = DebounceOptions & {
 	/**
 	 * `'separate'` delivers the records already in the file through `backlog` instead of
 	 * through iteration, so a caller can tell stored records from live ones without
-	 * reading the file twice.
+	 * reading the file twice. A callback consumes those records incrementally instead,
+	 * with the backlog promise resolving to [] once it has seen the last complete line.
 	 */
-	backlog?: 'separate';
+	backlog?: 'separate' | ((record: unknown) => void);
 };
 
 export type TailJsonlHandle = AsyncIterable<unknown> & {
@@ -52,11 +56,13 @@ export function tailJsonl(fs: Fs, path: string, opts: TailJsonlOptions = {}): Ta
 		for (const line of lines) {
 			const trimmed = line.trim();
 			if (!trimmed) continue;
+			let record: unknown;
 			try {
-				sink(JSON.parse(trimmed));
+				record = JSON.parse(trimmed);
 			} catch {
-				// skip malformed complete lines
+				continue; // malformed complete line
 			}
+			sink(record);
 		}
 	};
 
@@ -69,10 +75,13 @@ export function tailJsonl(fs: Fs, path: string, opts: TailJsonlOptions = {}): Ta
 			partial = '';
 			decoder = new TextDecoder();
 		}
-		if (st.size === offset) return;
-		const bytes = await fs.readRange(path, offset, st.size);
-		offset += bytes.byteLength;
-		parseChunk(decoder.decode(bytes, { stream: true }), sink);
+		// Fix the boundary before reading. Appends during replay belong to the live tail.
+		while (!closed && offset < st.size) {
+			const bytes = await fs.readRange(path, offset, Math.min(st.size, offset + READ_BYTES));
+			if (closed || !bytes.byteLength) return;
+			offset += bytes.byteLength;
+			parseChunk(decoder.decode(bytes, { stream: true }), sink);
+		}
 	};
 
 	const fail = (error: unknown): void => {
@@ -148,7 +157,9 @@ export function tailJsonl(fs: Fs, path: string, opts: TailJsonlOptions = {}): Ta
 		const stored: unknown[] = [];
 		reading = true;
 		try {
-			await readToEnd(opts.backlog === 'separate' ? (item) => stored.push(item) : push);
+			await readToEnd(
+				opts.backlog === 'separate' ? (item) => stored.push(item) : (opts.backlog ?? push),
+			);
 		} finally {
 			reading = false;
 		}

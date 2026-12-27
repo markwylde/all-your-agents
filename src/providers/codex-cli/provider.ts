@@ -3,8 +3,7 @@ import { decodeUtf8 } from '../../helpers/bytes.ts';
 import { tailJsonl } from '../../helpers/tail-jsonl.ts';
 import type { ProcessWatchHandle } from '../../helpers/types.ts';
 import type { InspectContext, ListContext, Provider, WatchContext } from '../../provider.ts';
-import type { SessionEvent, SubagentFacts, SubagentStatus } from '../../types.ts';
-import { replayRecords } from './activity.ts';
+import type { SessionEvent, SubagentFacts, SubagentStatus, TurnFact } from '../../types.ts';
 import {
 	deriveStatus,
 	type EventsState,
@@ -164,6 +163,19 @@ export function codexCli(options: PathOptions = {}): Provider {
 		ctx?.emit('session:close', { id: bound.id });
 	};
 
+	// A failed first read also rejects the iterator. Report it once and never
+	// publish a partial replay as the current status.
+	const replayed = async (bound: Bound, tail: Tail): Promise<boolean> => {
+		try {
+			await tail.backlog;
+			return !bound.released;
+		} catch (error) {
+			tail.close();
+			if (!bound.released) ctx?.reportError(error);
+			return false;
+		}
+	};
+
 	const consume = (bound: Bound, tail: Tail, handle: (rec: unknown) => void): void => {
 		void (async () => {
 			try {
@@ -295,13 +307,15 @@ export function codexCli(options: PathOptions = {}): Provider {
 		return agent;
 	};
 
-	const followChild = (bound: Bound, agent: Agent, path: string, seed: boolean): Promise<void> => {
-		if (!ctx || bound.released || agent.path === path) return Promise.resolve();
+	const followChild = async (
+		bound: Bound,
+		agent: Agent,
+		path: string,
+		seed: boolean,
+	): Promise<void> => {
+		if (!ctx || bound.released || agent.path === path) return;
 		for (const close of agent.closes.splice(0)) close();
 		agent.path = path;
-		const opts = seed ? { backlog: 'separate' as const } : undefined;
-		const tail = ctx.tailJsonl(path, opts);
-		agent.closes.push(() => tail.close());
 		const handleChild = (rec: unknown, seeding: boolean): void => {
 			const facts = reduceRecord(initialEventsState(), rec);
 			for (const fact of facts) {
@@ -320,19 +334,12 @@ export function codexCli(options: PathOptions = {}): Provider {
 				}
 			}
 		};
-		const seeded = seed
-			? tail.backlog.then(
-					(records) => {
-						if (bound.released) return;
-						for (const rec of records) handleChild(rec, true);
-					},
-					(error) => {
-						if (!bound.released) ctx?.reportError(error);
-					},
-				)
-			: Promise.resolve();
+		const tail = ctx.tailJsonl(path, {
+			backlog: seed ? (rec) => handleChild(rec, true) : undefined,
+		});
+		agent.closes.push(() => tail.close());
+		if (seed && !(await replayed(bound, tail))) return;
 		consume(bound, tail, (rec) => handleChild(rec, false));
-		return seeded;
 	};
 
 	const onChildMeta = (meta: SessionMeta, path: string, seeding: boolean): Promise<void> => {
@@ -356,7 +363,8 @@ export function codexCli(options: PathOptions = {}): Provider {
 		return followChild(bound, agent, path, seeding);
 	};
 
-	const handleRecord = (bound: Bound, rec: unknown, seeding: boolean): void => {
+	const handleRecord = (bound: Bound, rec: unknown, replay?: TurnFact[]): void => {
+		const seeding = replay !== undefined;
 		if (!ctx) return;
 		const env = envelope(rec);
 		if (
@@ -367,15 +375,12 @@ export function codexCli(options: PathOptions = {}): Provider {
 			const text = realUserText(env.payload.content);
 			if (text) reportPrompt(bound, text);
 		}
-		const facts = seeding ? [] : reduceRecord(bound.events, rec);
-		if (seeding) {
-			const scratch = initialEventsState();
-			reduceRecord(scratch, rec);
-			bound.events.collab.push(...scratch.collab);
-		}
-		if (bound.events.model) reportModel(bound, bound.events.model);
-		if (bound.events.cwd) reportCwd(bound, bound.events.cwd);
-		if (!seeding) {
+		const facts = reduceRecord(bound.events, rec);
+		if (replay) {
+			replay.push(...facts);
+		} else {
+			if (bound.events.model) reportModel(bound, bound.events.model);
+			if (bound.events.cwd) reportCwd(bound, bound.events.cwd);
 			for (const fact of facts) ctx.emit('turn', { sessionId: bound.id, ...fact });
 			applyStatus(bound);
 		}
@@ -409,39 +414,35 @@ export function codexCli(options: PathOptions = {}): Provider {
 		}
 	};
 
-	const attach = async (bound: Bound, path: string, seed: boolean): Promise<void> => {
+	const attach = async (bound: Bound, path: string): Promise<void> => {
 		if (!ctx || bound.released) return;
 		for (const close of bound.closes.values()) close();
 		bound.closes.clear();
 		bound.path = path;
 		knownPaths.set(bound.id, path);
-		const opts = seed ? { backlog: 'separate' as const } : undefined;
-		const tail = ctx.tailJsonl(path, opts);
-		bound.closes.set('tail', () => tail.close());
-		if (seed) {
-			let records: unknown[] = [];
-			try {
-				records = await tail.backlog;
-			} catch (error) {
-				if (!bound.released) ctx?.reportError(error);
-			}
-			if (!ctx || bound.released || bound.path !== path) return;
-			const replay = replayRecords(records);
-			replay.facts.push(...endStaleTurn(replay.state, bound.processStart));
-			bound.events = replay.state;
-			reportModel(bound, replay.state.model);
-			if (replay.state.cwd) reportCwd(bound, replay.state.cwd);
-			for (const rec of records) {
+		// Fold history as it arrives. Only lifecycle facts survive each record,
+		// so a large transcript is never retained as an array of parsed bodies.
+		bound.events = initialEventsState();
+		const facts: TurnFact[] = [];
+		const tail = ctx.tailJsonl(path, {
+			backlog(rec) {
+				if (bound.released || bound.path !== path) return;
 				try {
-					handleRecord(bound, rec, true);
+					handleRecord(bound, rec, facts);
 				} catch (error) {
-					ctx.reportError(error);
+					ctx?.reportError(error);
 				}
-			}
-			ctx.emit('activity:replay', { id: bound.id, facts: replay.facts });
-			applyStatus(bound);
-		}
-		consume(bound, tail, (rec) => handleRecord(bound, rec, false));
+			},
+		});
+		bound.closes.set('tail', () => tail.close());
+		if (!(await replayed(bound, tail))) return;
+		if (!ctx || bound.released || bound.path !== path) return;
+		facts.push(...endStaleTurn(bound.events, bound.processStart));
+		reportModel(bound, bound.events.model);
+		if (bound.events.cwd) reportCwd(bound, bound.events.cwd);
+		ctx.emit('activity:replay', { id: bound.id, facts });
+		applyStatus(bound);
+		consume(bound, tail, (rec) => handleRecord(bound, rec));
 	};
 
 	const holdersOf = async (path: string): Promise<number[]> => {
@@ -503,7 +504,7 @@ export function codexCli(options: PathOptions = {}): Provider {
 			startedAt: meta.timestamp,
 		});
 		acquireProcess(bound);
-		await attach(bound, path, true);
+		await attach(bound, path);
 		if (!catchUp) {
 			await linkHeldChildren(true);
 			seedAgents(bound);
@@ -536,7 +537,7 @@ export function codexCli(options: PathOptions = {}): Provider {
 		const existing = bounds.get(parsed.threadId);
 		if (existing && !existing.released) {
 			if (existing.path !== path) {
-				await attach(existing, path, true);
+				await attach(existing, path);
 			}
 			await reprobePid(existing.pid);
 			if (processWatchUnsupported) {
@@ -569,7 +570,7 @@ export function codexCli(options: PathOptions = {}): Provider {
 						return name?.threadId === bound.id && row.path !== path && row.pid === bound.pid;
 					});
 					if (other) {
-						await attach(bound, other.path, true);
+						await attach(bound, other.path);
 						continue;
 					}
 				} catch {
